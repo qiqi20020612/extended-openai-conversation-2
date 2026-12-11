@@ -35,9 +35,12 @@ class CompositeFunction(Function):
     def function_schema(self, function_config: Any) -> dict[str, Any]:
         """Validate a composite function schema."""
         from . import get_function
+        from .mcp import MCP_FUNCTION_NAME
 
         if not isinstance(function_config, dict):
             raise vol.Invalid("expected dictionary")
+        if function_config.get("type") == MCP_FUNCTION_NAME:
+            raise vol.Invalid("MCP tools must be assigned to the agent")
 
         composite_schema = {vol.Optional("response_variable"): str}
         function = get_function(function_config["type"])
