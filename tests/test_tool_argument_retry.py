@@ -88,6 +88,8 @@ def _answer():
 
 def _setup(hass, streams, *, options=None, agent_class=ExtendedOpenAIBaseLLMEntity):
     entry = MagicMock()
+    entry.data = {}
+    entry.runtime_data = MagicMock(spec=AsyncOpenAI)
     entry.runtime_data.chat.completions.create = AsyncMock(side_effect=streams)
     subentry = MagicMock(subentry_id="test", title="Test agent")
     subentry.data = options or {}
@@ -100,11 +102,14 @@ def _setup(hass, streams, *, options=None, agent_class=ExtendedOpenAIBaseLLMEnti
     chat_log.delta_listener = MagicMock()
 
     async def execute(function_tool, tool_input, llm_context, exposed_entities):
-        return _make_tool_result_content(
-            entity.entity_id,
-            tool_input.id,
-            tool_input.tool_name,
-            {"result": str(tool_input.tool_args)},
+        return (
+            _make_tool_result_content(
+                entity.entity_id,
+                tool_input.id,
+                tool_input.tool_name,
+                {"result": str(tool_input.tool_args)},
+            ),
+            [],
         )
 
     entity._execute_function_tool = AsyncMock(side_effect=execute)

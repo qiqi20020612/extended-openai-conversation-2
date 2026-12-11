@@ -28,6 +28,10 @@ from custom_components.extended_openai_conversation.exceptions import (
     InvalidFunction,
 )
 from custom_components.extended_openai_conversation.functions import get_function
+from custom_components.extended_openai_conversation.functions.mcp import (
+    build_mcp_function_tool,
+)
+from custom_components.extended_openai_conversation.mcp_client import MCPToolManager
 from homeassistant.components import conversation
 from homeassistant.exceptions import (
     HomeAssistantError,
@@ -71,6 +75,134 @@ def assert_paired(log, create):
     _assert_paired_tools(_convert_content_to_param(log.content))
     for request in create.await_args_list:
         _assert_paired_tools(request.kwargs["messages"])
+
+
+@pytest.mark.parametrize(
+    ("failure", "error_code"),
+    [
+        (TimeoutError("private-token"), "request_timeout"),
+        (
+            {"is_error": True, "content": [{"type": "text", "text": "private-token"}]},
+            "remote_tool_error",
+        ),
+    ],
+)
+async def test_mcp_unknown_execution_blocks_only_the_same_remote_tool(
+    hass, monkeypatch, caplog, failure, error_code
+):
+    def call(call_id, name, value, index=0, server_id="home"):
+        return _tool(
+            json.dumps(
+                {
+                    "action": "execute_tool",
+                    "server_id": server_id,
+                    "tool_name": name,
+                    "arguments": {"value": value},
+                }
+            ),
+            call_id=call_id,
+            name="mcp",
+            index=index,
+        )
+
+    async def execute(services, *, server_id, tool_name, arguments):
+        if server_id == "home" and tool_name == "turn_on":
+            if isinstance(failure, Exception):
+                raise failure
+            return failure
+        return {"is_error": False, "content": [{"type": "text", "text": tool_name}]}
+
+    execute_tool = AsyncMock(side_effect=execute)
+    list_tools = AsyncMock(return_value={"tools": []})
+    monkeypatch.setattr(MCPToolManager, "execute_tool", execute_tool)
+    monkeypatch.setattr(MCPToolManager, "list_tools", list_tools)
+    entity, log, create = actual_entity(
+        hass,
+        [
+            _calls(call("uncertain", "turn_on", 1), call("other", "read", 2, 1)),
+            _calls(
+                call("repeat", "turn_on", 2),
+                call("other_server", "turn_on", 2, 1, server_id="garage"),
+                _tool('{"action":"list_tools"}', call_id="query", name="mcp", index=2),
+            ),
+            _answer(),
+        ],
+        options={"max_function_calls_per_conversation": 2},
+    )
+    caplog.set_level(
+        logging.DEBUG, logger="custom_components.extended_openai_conversation"
+    )
+
+    await entity._async_handle_chat_log(
+        log, [build_mcp_function_tool(["home", "garage"])], []
+    )
+
+    assert [
+        (c.kwargs["server_id"], c.kwargs["tool_name"])
+        for c in execute_tool.await_args_list
+    ] == [("home", "turn_on"), ("home", "read"), ("garage", "turn_on")]
+    list_tools.assert_awaited_once()
+    results = {entry.tool_call_id: entry.result for entry in _results(log)}
+    uncertain = results["uncertain"]
+    assert uncertain.error
+    assert uncertain.data["error"]["code"] == error_code
+    assert uncertain.data["execution_status"] == "unknown"
+    assert uncertain.data["requires_state_check"]
+    assert results["repeat"].error
+    assert results["repeat"].data["error"] == "UnsafeRetryBlocked"
+    assert all(
+        not results[call_id].error for call_id in ("other", "other_server", "query")
+    )
+    assert not any(
+        "private-token" in record.getMessage()
+        for record in caplog.records
+        if record.name.startswith("custom_components.extended_openai_conversation")
+    )
+    assert "private-token" not in str(create.await_args_list)
+    assert create.await_args.kwargs["tool_choice"] == "none"
+    assert log.content[-1].content == "Finished."
+    assert_paired(log, create)
+
+
+async def test_mcp_media_result_is_reused_after_argument_rollback(hass, monkeypatch):
+    arguments = '{"action":"execute_tool","server_id":"home","tool_name":"camera"}'
+    execute_tool = AsyncMock(
+        return_value={
+            "is_error": False,
+            "content": [{"type": "image", "mimeType": "image/png", "data": "ZmFrZQ=="}],
+        }
+    )
+    monkeypatch.setattr(MCPToolManager, "execute_tool", execute_tool)
+    entity, log, create = actual_entity(
+        hass,
+        [
+            _calls(_tool(arguments, call_id="original", name="mcp")),
+            _calls(_tool("{", call_id="broken", name="mcp")),
+            _calls(_tool(arguments, call_id="corrected", name="mcp")),
+            _answer(),
+        ],
+        options={"max_function_calls_per_conversation": 3},
+    )
+
+    await entity._async_handle_chat_log(log, [build_mcp_function_tool(["home"])], [])
+
+    execute_tool.assert_awaited_once()
+    assert [entry.tool_call_id for entry in _results(log)] == ["original", "corrected"]
+    assert "ZmFrZQ==" not in str(_results(log))
+    messages = create.await_args.kwargs["messages"]
+    assert create.await_args.kwargs["tool_choice"] == "none"
+    for call_id in ("original", "corrected"):
+        index = next(
+            index
+            for index, msg in enumerate(messages)
+            if msg.get("tool_call_id") == call_id
+        )
+        assert messages[index + 1]["role"] == "user"
+        assert messages[index + 1]["content"][1] == {
+            "type": "image_url",
+            "image_url": {"url": "data:image/png;base64,ZmFrZQ=="},
+        }
+    assert_paired(log, create)
 
 
 @pytest.mark.parametrize(

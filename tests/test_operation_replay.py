@@ -251,7 +251,11 @@ async def test_expanded_targets_overlap_direct_entities(hass, service_hass, sele
     await er.async_load(service_hass, load_empty=True)
     service_hass.config_entries = MagicMock()
     service_hass.config_entries.async_get_entry.return_value = MagicMock(
-        domain="test", entry_id="test", title="Test", pref_disable_new_entities=False
+        domain="test",
+        entry_id="test",
+        title="Test",
+        disabled_by=None,
+        pref_disable_new_entities=False,
     )
     area = ar.async_get(service_hass).async_create("Test area")
     if selector == "floor_id":
