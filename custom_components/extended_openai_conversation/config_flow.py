@@ -43,6 +43,7 @@ from homeassistant.exceptions import (
 )
 from homeassistant.helpers.config_entry_oauth2_flow import (
     AbstractOAuth2FlowHandler,
+    AbstractOAuth2Implementation,
     async_get_config_entry_implementation,
     async_get_implementations,
     async_get_redirect_uri,
@@ -765,7 +766,10 @@ class ExtendedOpenAIConversationConfigFlow(AbstractOAuth2FlowHandler, domain=DOM
         auth_domain = self._mcp_oauth_auth_domain()
         with self._oauth_application_context():
             implementations = await async_get_implementations(self.hass, self.DOMAIN)
-        if implementation := implementations.get(auth_domain):
+        if isinstance(
+            implementation := implementations.get(auth_domain),
+            AbstractOAuth2Implementation,
+        ):
             self.flow_impl = implementation
             return await self.async_step_auth()
 
@@ -878,7 +882,10 @@ class ExtendedOpenAIConversationConfigFlow(AbstractOAuth2FlowHandler, domain=DOM
             )
         with self._oauth_application_context():
             implementations = await async_get_implementations(self.hass, self.DOMAIN)
-        if (implementation := implementations.get(auth_domain)) is None:
+        if not isinstance(
+            implementation := implementations.get(auth_domain),
+            AbstractOAuth2Implementation,
+        ):
             _LOGGER.error("Imported MCP OAuth credentials could not be retrieved")
             return self._show_mcp_credentials_form(
                 errors={"base": "oauth_credentials_unavailable"}
@@ -1420,11 +1427,14 @@ class ExtendedOpenAIConversationConfigFlow(AbstractOAuth2FlowHandler, domain=DOM
         entry = self._get_reauth_entry()
         try:
             with self._oauth_application_context():
-                self.flow_impl = await async_get_config_entry_implementation(
+                implementation = await async_get_config_entry_implementation(
                     self.hass, entry
                 )
         except UnknownImplementationError:
             return await self.async_step_mcp_authenticate()
+        if not isinstance(implementation, AbstractOAuth2Implementation):
+            return await self.async_step_mcp_authenticate()
+        self.flow_impl = implementation
         return await self.async_step_auth()
 
     async def async_step_reconfigure(

@@ -90,6 +90,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_API_KEY, CONF_NAME, CONF_TOKEN
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.config_entry_oauth2_flow import AbstractOAuth2Implementation
 from homeassistant.helpers.selector import SelectOptionDict
 
 
@@ -740,7 +741,7 @@ async def test_oauth_reuses_credentials_for_discovered_issuer(hass):
         "url": "https://mcp.example.com/api",
         CONF_MCP_OAUTH_ISSUER: "https://auth.example.com/",
     }
-    implementation = MagicMock()
+    implementation = MagicMock(spec=AbstractOAuth2Implementation)
     flow.async_step_auth = AsyncMock(return_value={"type": "external"})
 
     with patch(
@@ -768,7 +769,7 @@ async def test_oauth_dynamically_registers_and_imports_credentials(hass):
         CONF_MCP_OAUTH_REGISTRATION_URL: "https://auth.example.com/register",
     }
     registration = MCPOAuthClientRegistration("generated-client", "")
-    implementation = MagicMock()
+    implementation = MagicMock(spec=AbstractOAuth2Implementation)
     flow.async_step_auth = AsyncMock(return_value={"type": "external"})
 
     with (
@@ -817,7 +818,7 @@ async def test_oauth_manual_credentials_are_imported_and_used(hass):
         "url": "https://mcp.example.com/api",
         CONF_MCP_OAUTH_ISSUER: "https://auth.example.com/",
     }
-    implementation = MagicMock()
+    implementation = MagicMock(spec=AbstractOAuth2Implementation)
     flow.async_step_auth = AsyncMock(return_value={"type": "external"})
 
     with (

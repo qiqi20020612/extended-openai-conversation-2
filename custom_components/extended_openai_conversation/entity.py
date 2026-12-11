@@ -145,11 +145,11 @@ def _tool_operation_scopes(
     config = function_tool["function"] if function_tool else {}
     name = config.get("name")
     if config.get("type") == MCP_FUNCTION_NAME:
-        arguments = tool_input.tool_args
-        server_id = arguments.get("server_id")
-        tool_name = arguments.get("tool_name")
+        mcp_arguments = tool_input.tool_args
+        server_id = mcp_arguments.get("server_id")
+        tool_name = mcp_arguments.get("tool_name")
         if (
-            arguments.get("action") == "execute_tool"
+            mcp_arguments.get("action") == "execute_tool"
             and isinstance(server_id, str)
             and isinstance(tool_name, str)
         ):

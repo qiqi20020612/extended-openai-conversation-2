@@ -1,4 +1,4 @@
-"""Service execution contract against HA 2026.10's real registry, without devices."""
+"""Service execution contract against Home Assistant's real registries."""
 
 import asyncio
 from copy import deepcopy
@@ -14,6 +14,7 @@ from custom_components.extended_openai_conversation.functions import (
     get_function,
 )
 from homeassistant.components import homeassistant as homeassistant_component
+from homeassistant.config_entries import ConfigEntries
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import (
@@ -34,6 +35,8 @@ from tests.test_tool_execution import actual_entity, assert_paired, tool_config
 @pytest.fixture
 async def service_hass(tmp_path):
     instance = HomeAssistant(str(tmp_path))
+    instance.config_entries = ConfigEntries(instance, {})
+    await instance.config_entries.async_initialize()
     instance.states.async_set("light.allowed", "off")
     instance.states.async_set("light.private", "off")
     yield instance
@@ -62,7 +65,11 @@ async def test_entity_service_ignores_unrelated_domain_but_rejects_affected_priv
     await er.async_load(service_hass, load_empty=True)
     service_hass.config_entries = MagicMock()
     service_hass.config_entries.async_get_entry.return_value = MagicMock(
-        domain="test", entry_id="test", title="Test", pref_disable_new_entities=False
+        domain="test",
+        entry_id="test",
+        title="Test",
+        disabled_by=None,
+        pref_disable_new_entities=False,
     )
     area = ar.async_get(service_hass).async_create("Mixed area")
     devices = dr.async_get(service_hass)
